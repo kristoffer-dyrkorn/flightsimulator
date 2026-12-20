@@ -16,7 +16,211 @@
       gtag("js", new Date())
       gtag("config", "G-R83Q8MQXT4")
     </script>
-    <div id="buttoncontainer" style="display: flex; justify-content: center; align-items: center; height: 100vh">
+    <!-- the start page: the start button, and the keys - see keyboardHandler
+         in js/index.js -->
+    <style>
+      /* the key columns of the same width - each as wide as the wider needs -
+         and the date and time as wide as their fields, so the box's padding
+         is the same on both sides; one column on narrow screens */
+      #keys {
+        display: grid;
+        grid-template-columns: 1fr 1fr auto;
+        gap: 12px 40px;
+        max-width: 1200px;
+        margin: auto 16px;
+        padding: 28px 36px;
+        /* a box round the keys and the date and time, a shade lighter than
+           the page - the keys and fields a shade lighter again */
+        background: #3d3d3d;
+        border-radius: 10px;
+        font:
+          14px Verdana,
+          sans-serif;
+        color: #999;
+      }
+      @media (max-width: 900px) {
+        #keys {
+          grid-template-columns: 1fr;
+        }
+      }
+      #keys h2 {
+        margin: 0 0 20px;
+        font-size: 14px;
+        font-weight: normal;
+        color: #ccc;
+      }
+      #keys table {
+        border-collapse: collapse;
+      }
+      #keys td {
+        padding: 2px 0;
+        vertical-align: top;
+      }
+      #keys td:first-child {
+        padding-right: 12px;
+        white-space: nowrap;
+        text-align: right;
+      }
+      #keys kbd {
+        display: inline-block;
+        min-width: 1em;
+        padding: 0 5px;
+        border-radius: 4px;
+        background: #4d4d4d;
+        color: #ddd;
+        font:
+          13px Verdana,
+          sans-serif;
+        text-align: center;
+      }
+      #when {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        align-items: stretch;
+        /* only as wide as the fields - not the whole column */
+        justify-self: start;
+        font:
+          14px Verdana,
+          sans-serif;
+        color: #ccc;
+      }
+      #when h2 {
+        margin: 0 0 14px;
+        font-size: 14px;
+        font-weight: normal;
+        text-align: left;
+        color: #ccc;
+      }
+      #when input {
+        padding: 4px 6px;
+        border: 0;
+        border-radius: 4px;
+        background: #4d4d4d;
+        color: #999;
+        color-scheme: dark;
+        font:
+          14px Verdana,
+          sans-serif;
+      }
+      /* the browser's own parts of the fields, as the text round them */
+      #when input::-webkit-datetime-edit,
+      #when input::-webkit-datetime-edit-fields-wrapper {
+        padding: 0;
+        font: inherit;
+        color: inherit;
+      }
+      #keys p {
+        flex-basis: 100%;
+        margin: 4px 0 0;
+        text-align: center;
+        color: #777;
+      }
+    </style>
+    <div
+      id="buttoncontainer"
+      style="
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        min-height: 100vh;
+        box-sizing: border-box;
+        padding: 24px 0;
+      "
+    >
+      <div id="keys">
+        <div>
+          <h2>Flying</h2>
+          <table>
+            <tr>
+              <td><kbd>↓</kbd> <kbd>↑</kbd></td>
+              <td>elevators</td>
+            </tr>
+            <tr>
+              <td><kbd>←</kbd> <kbd>→</kbd></td>
+              <td>ailerons</td>
+            </tr>
+            <tr>
+              <td><kbd>z</kbd> <kbd>x</kbd></td>
+              <td>rudder/nose wheel</td>
+            </tr>
+            <tr>
+              <td><kbd>q</kbd> <kbd>a</kbd></td>
+              <td>throttle</td>
+            </tr>
+            <tr>
+              <td><kbd>s</kbd></td>
+              <td>set throttle to idle</td>
+            </tr>
+            <tr>
+              <td><kbd>g</kbd></td>
+              <td>landing mode</td>
+            </tr>
+            <tr>
+              <td><kbd>1</kbd> <kbd>2</kbd></td>
+              <td>speed brakes</td>
+            </tr>
+            <tr>
+              <td><kbd>b</kbd></td>
+              <td>hold for wheel brakes</td>
+            </tr>
+          </table>
+        </div>
+        <div>
+          <h2>Views</h2>
+          <table>
+            <tr>
+              <td><kbd>space</kbd></td>
+              <td>cycle cameras</td>
+            </tr>
+            <tr>
+              <td><kbd>j</kbd> <kbd>l</kbd></td>
+              <td>look left/right</td>
+            </tr>
+            <tr>
+              <td><kbd>i</kbd> <kbd>k</kbd></td>
+              <td>look ahead/back</td>
+            </tr>
+            <tr>
+              <td><kbd>,</kbd> <kbd>.</kbd></td>
+              <td>external cam: zoom in/out</td>
+            </tr>
+            <tr>
+              <td><kbd>h</kbd></td>
+              <td>HUD on/off</td>
+            </tr>
+          </table>
+          <h2 style="margin-top: 32px">Simulation</h2>
+          <table>
+            <tr>
+              <td><kbd>p</kbd></td>
+              <td>pause</td>
+            </tr>
+            <tr>
+              <td><kbd>r</kbd></td>
+              <td>when paused: start replay</td>
+            </tr>
+            <tr>
+              <td><kbd>e</kbd></td>
+              <td>exit replay</td>
+            </tr>
+            <tr>
+              <td><kbd>t</kbd></td>
+              <td>toggle wind and turbulence</td>
+            </tr>
+            <tr>
+              <td><kbd>n</kbd> <kbd>m</kbd></td>
+              <td>move time of day</td>
+            </tr>
+          </table>
+        </div>
+        <!-- when to fly - filled in, and read at the start, in js/index.js -->
+        <div id="when">
+          <h2>Simulation time</h2>
+          <input id="startdate" type="date" aria-label="Date" />
+          <input id="starttime" type="time" aria-label="Time" />
+        </div>
+      </div>
       <button
         id="start"
         style="
@@ -27,6 +231,7 @@
           font-size: 40px;
           padding: 10px 20px;
           border: 0;
+          margin-bottom: 80px;
         "
       >
         START
@@ -48,10 +253,7 @@
         font-family: Verdana, sans-serif;
       "
     >
-      <div
-        id="crashreason"
-        style="color: #ccc; font-size: 22px; text-align: center; max-width: 90vw"
-      ></div>
+      <div id="crashreason" style="color: #ccc; font-size: 22px; text-align: center; max-width: 90vw"></div>
       <ul
         id="crashdetails"
         style="color: #999; font-size: 18px; list-style: none; padding: 0; margin: 12px 0 0; text-align: center"
@@ -59,13 +261,27 @@
       <div style="display: flex; gap: 24px; margin-top: 40px">
         <button
           id="crashreplay"
-          style="background-color: #555; color: #aaa; border-radius: 10px; font-size: 40px; padding: 10px 20px; border: 0"
+          style="
+            background-color: #555;
+            color: #aaa;
+            border-radius: 10px;
+            font-size: 40px;
+            padding: 10px 20px;
+            border: 0;
+          "
         >
           REPLAY
         </button>
         <button
           id="flyagain"
-          style="background-color: #555; color: #aaa; border-radius: 10px; font-size: 40px; padding: 10px 20px; border: 0"
+          style="
+            background-color: #555;
+            color: #aaa;
+            border-radius: 10px;
+            font-size: 40px;
+            padding: 10px 20px;
+            border: 0;
+          "
         >
           FLY AGAIN
         </button>
@@ -87,24 +303,102 @@
         padding: 4px 8px;
         border-radius: 8px;
         background: rgba(0, 0, 0, 0.55);
-        font: 12px Verdana, sans-serif;
+        font:
+          12px Verdana,
+          sans-serif;
         color: #ddd;
       "
     >
-      <button id="replaybeginning" title="To the beginning" style="width: 28px; height: 28px; padding: 0; border: 0; border-radius: 5px; background: #555; color: #ddd; cursor: pointer; display: flex; align-items: center; justify-content: center">
-        <svg width="14" height="14" viewBox="0 0 18 18" fill="currentColor"><rect x="2" y="3" width="2.5" height="12" /><path d="M16 3v12L6 9z" /></svg>
+      <button
+        id="replaybeginning"
+        title="To the beginning"
+        style="
+          width: 28px;
+          height: 28px;
+          padding: 0;
+          border: 0;
+          border-radius: 5px;
+          background: #555;
+          color: #ddd;
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        "
+      >
+        <svg width="14" height="14" viewBox="0 0 18 18" fill="currentColor">
+          <rect x="2" y="3" width="2.5" height="12" />
+          <path d="M16 3v12L6 9z" />
+        </svg>
       </button>
-      <button id="replayplay" title="Play / pause" style="width: 28px; height: 28px; padding: 0; border: 0; border-radius: 5px; background: #555; color: #ddd; cursor: pointer; display: flex; align-items: center; justify-content: center">
-        <svg id="replayplayicon" width="14" height="14" viewBox="0 0 18 18" fill="currentColor"><path d="M4 2v14l12-7z" /></svg>
-        <svg id="replaypauseicon" width="14" height="14" viewBox="0 0 18 18" fill="currentColor" style="display: none"><rect x="3" y="2" width="4" height="14" /><rect x="11" y="2" width="4" height="14" /></svg>
+      <button
+        id="replayplay"
+        title="Play / pause"
+        style="
+          width: 28px;
+          height: 28px;
+          padding: 0;
+          border: 0;
+          border-radius: 5px;
+          background: #555;
+          color: #ddd;
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        "
+      >
+        <svg id="replayplayicon" width="14" height="14" viewBox="0 0 18 18" fill="currentColor">
+          <path d="M4 2v14l12-7z" />
+        </svg>
+        <svg id="replaypauseicon" width="14" height="14" viewBox="0 0 18 18" fill="currentColor" style="display: none">
+          <rect x="3" y="2" width="4" height="14" />
+          <rect x="11" y="2" width="4" height="14" />
+        </svg>
       </button>
-      <button id="replayend" title="To the end" style="width: 28px; height: 28px; padding: 0; border: 0; border-radius: 5px; background: #555; color: #ddd; cursor: pointer; display: flex; align-items: center; justify-content: center">
-        <svg width="14" height="14" viewBox="0 0 18 18" fill="currentColor"><path d="M2 3v12l10-6z" /><rect x="13.5" y="3" width="2.5" height="12" /></svg>
+      <button
+        id="replayend"
+        title="To the end"
+        style="
+          width: 28px;
+          height: 28px;
+          padding: 0;
+          border: 0;
+          border-radius: 5px;
+          background: #555;
+          color: #ddd;
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        "
+      >
+        <svg width="14" height="14" viewBox="0 0 18 18" fill="currentColor">
+          <path d="M2 3v12l10-6z" />
+          <rect x="13.5" y="3" width="2.5" height="12" />
+        </svg>
       </button>
       <div id="replaytimeline" style="position: relative; width: min(420px, 45vw); height: 16px; cursor: pointer">
-        <div style="position: absolute; left: 0; right: 0; top: 6px; height: 4px; border-radius: 2px; background: #666"></div>
-        <div id="replayprogress" style="position: absolute; left: 0; width: 0; top: 6px; height: 4px; border-radius: 2px; background: #ddd"></div>
-        <div id="replayhandle" style="position: absolute; left: 0; top: 2px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: #fff"></div>
+        <div
+          style="position: absolute; left: 0; right: 0; top: 6px; height: 4px; border-radius: 2px; background: #666"
+        ></div>
+        <div
+          id="replayprogress"
+          style="position: absolute; left: 0; width: 0; top: 6px; height: 4px; border-radius: 2px; background: #ddd"
+        ></div>
+        <div
+          id="replayhandle"
+          style="
+            position: absolute;
+            left: 0;
+            top: 2px;
+            width: 12px;
+            height: 12px;
+            margin-left: -6px;
+            border-radius: 50%;
+            background: #fff;
+          "
+        ></div>
       </div>
       <div id="replayclock" style="min-width: 90px; text-align: right; font-variant-numeric: tabular-nums"></div>
     </div>
@@ -127,7 +421,8 @@
       MET Norway Roads and buildings:
       <a style="color: #aaa" href="https://openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer"
         >OpenStreetMap</a
-      >, <a style="color: #aaa" href="https://overturemaps.org" target="_blank" rel="noopener noreferrer">Overture Maps</a>
+      >,
+      <a style="color: #aaa" href="https://overturemaps.org" target="_blank" rel="noopener noreferrer">Overture Maps</a>
     </div>
   </body>
 </html>

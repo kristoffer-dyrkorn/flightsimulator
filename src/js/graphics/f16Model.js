@@ -15,6 +15,7 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
+  PlaneGeometry,
   Quaternion,
   Shape,
   ShapeGeometry,
@@ -118,7 +119,18 @@ const INTAKE = { minY: 0.3, maxY: 4.2, roofMaxY: 4.32, maxAbsX: 0.75, minZ: -0.9
 // centreline deep inside it - forward of coreAhead (aircraft y), meters.
 // rimY is just forward of the exit's own rim, which faces aft and keeps its
 // metal look.
-const NOZZLE = { axisZ: 0.06, radius: 0.58, innerRadius: 0.52, wallRadius: 0.545, skinRadius: 0.572, frontY: -4.65, lipY: -4.6, coreRadius: 0.45, coreAhead: -4.5, rimY: -5.5 }
+const NOZZLE = {
+  axisZ: 0.06,
+  radius: 0.58,
+  innerRadius: 0.52,
+  wallRadius: 0.545,
+  skinRadius: 0.572,
+  frontY: -4.65,
+  lipY: -4.6,
+  coreRadius: 0.45,
+  coreAhead: -4.5,
+  rimY: -5.5,
+}
 // - and sooty dark metal otherwise, glowing with the engine's heat (see
 // setEngine): the core brighter, the wall evenly - split into zones along
 // it, the sawtooth flaps came out zigzagged, each triangle in one zone or
@@ -160,8 +172,24 @@ const GLOW_MAX = 0.9
 // afterburner; both grow out of the nozzle as the afterburner lights.
 const FLAME_EXIT_Y = NOZZLE_EXIT.y + 0.02
 const FLAMES = [
-  { length: 3.6, radius: 0.46, endRadius: 0.12, hot: new Color(1.0, 0.5, 0.15), cool: new Color(0.75, 0.15, 0.02), strength: 0.45, diamonds: 4 },
-  { length: 1.7, radius: 0.34, endRadius: 0.05, hot: new Color(0.7, 0.7, 1.0), cool: new Color(1.0, 0.5, 0.15), strength: 0.6, diamonds: 3 },
+  {
+    length: 3.6,
+    radius: 0.46,
+    endRadius: 0.12,
+    hot: new Color(1.0, 0.5, 0.15),
+    cool: new Color(0.75, 0.15, 0.02),
+    strength: 0.45,
+    diamonds: 4,
+  },
+  {
+    length: 1.7,
+    radius: 0.34,
+    endRadius: 0.05,
+    hot: new Color(0.7, 0.7, 1.0),
+    cool: new Color(1.0, 0.5, 0.15),
+    strength: 0.6,
+    diamonds: 3,
+  },
 ]
 // engine power (0..100, afterburner above 50) where the metal starts to glow
 const GLOW_FROM_POWER = 15
@@ -328,12 +356,25 @@ const INDEXER_ON_SPEED_BAND = 1 // degrees
 const INDEXER_RING_BAND = 2 // degrees
 // how bright an unlit lamp's glass still looks
 const INDEXER_UNLIT = 0.03
+// The left display's screen, on the panel's face (model frame - see
+// COCKPIT_MODEL; the face is at x 1.1276, looking back at the pilot), inside
+// its ring of buttons, a little in front of it - where the radar is shown, see setRadarDisplay
+const LEFT_DISPLAY = { centre: new Vector3(1.124, 1.069, 0.783), size: 0.048 }
+
 // the nose seen from the eye, half its width
 const NOSE_HALF_WIDTH = 9 // degrees
 // how far above the line over the nose the panel's top is, so none of the
 // nose shows over it
 const PANEL_OVER_NOSE = 0.2 // degrees
 const OVER_NOSE = 15.2 // degrees
+// The up-front controls and the centre pedestal below them stand out from
+// the panel, towards the pilot - and seen from as close as here, they hide
+// the inner part of the displays either side. So they are pushed back
+// towards the displays' face: how far in front of it they are is cut to
+// CENTRE_DEPTH of what it was. Model frame (see COCKPIT_MODEL): between the
+// displays, below the HUD, in front of the displays' face.
+const CENTRE_DEPTH = 0.4
+const CENTRE = { minZ: 0.81, maxZ: 0.905, maxY: 1.17, face: 1.12 }
 const ANCHOR_DISTANCE = 0.43 // m
 // How the panel is lit - see cockpitPanelMaterial: always as the cockpit
 // interior's daylight is at noon (on midsummer's day, in index.js's terms
@@ -362,6 +403,8 @@ function find(root, name, predicate = () => true) {
  * @param ktx2Loader  a KTX2Loader already set up for the renderer
  * @param decoder     the meshopt decoder
  * @param onLoad      called with the rig (see F16Rig)
+ * @param cockpit     whether to load the cockpit's front panel too - not for
+ *                    another player's aircraft, only seen from outside
  */
 // Gives a skinned mesh, all of it on one bone, a bone of its own at the
 // middle of its bounds - a tyre's axle - under that one, so it follows it,
@@ -404,13 +447,13 @@ function addSpinBone(mesh, frame) {
   return { bone, axle }
 }
 
-export function loadF16Model(f16, ktx2Loader, decoder, onLoad) {
+export function loadF16Model(f16, ktx2Loader, decoder, onLoad, { cockpit = true } = {}) {
   new GLTFLoader()
     .setKTX2Loader(ktx2Loader)
     .setMeshoptDecoder(decoder)
     .load(
       "f16/f16.glb",
-      (gltf) => onLoad(new F16Rig(f16, gltf)),
+      (gltf) => onLoad(new F16Rig(f16, gltf, { cockpit })),
       () => {},
       (error) => console.log("Could not load the F-16 model: " + error),
     )
@@ -422,7 +465,9 @@ export function loadF16Model(f16, ktx2Loader, decoder, onLoad) {
 // the sun's colour or shadows on it. toAircraft turns the mesh's normals
 // into the aircraft frame.
 function cockpitPanelMaterial(map, side, toAircraft) {
-  const light = `vec3(${COCKPIT_PANEL_LIGHT.toArray().map((n) => n.toFixed(4)).join(", ")})`
+  const light = `vec3(${COCKPIT_PANEL_LIGHT.toArray()
+    .map((n) => n.toFixed(4))
+    .join(", ")})`
   return new ShaderMaterial({
     side,
     uniforms: { map: { value: map }, toAircraft: { value: toAircraft } },
@@ -547,7 +592,8 @@ function reachesWithin(mesh, point, reach) {
 // one for each way (see setCockpitNearPass)
 const DEPTH_ONLY = new Map()
 function depthOnly(material) {
-  if (!DEPTH_ONLY.has(material.side)) DEPTH_ONLY.set(material.side, new MeshBasicMaterial({ colorWrite: false, side: material.side }))
+  if (!DEPTH_ONLY.has(material.side))
+    DEPTH_ONLY.set(material.side, new MeshBasicMaterial({ colorWrite: false, side: material.side }))
   return DEPTH_ONLY.get(material.side)
 }
 
@@ -583,7 +629,8 @@ function piecesOf(mesh) {
   const inside = (box) => {
     const outside = new Set()
     for (let i = 0; i < position.count; i++) {
-      if (!box.containsPoint(v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld))) outside.add(root(corner[i]))
+      if (!box.containsPoint(v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld)))
+        outside.add(root(corner[i]))
     }
     return (piece) => !outside.has(piece)
   }
@@ -670,6 +717,22 @@ function splitOff(mesh, toAircraft, take) {
 // highest corner (most y) in the frame of the model's root (its
 // matrixWorld, before the model is placed anywhere) - but not those spare
 // says to keep, by triangle
+// see CENTRE_DEPTH
+function flattenCentre(mesh) {
+  const toModel = mesh.matrixWorld
+  const toMesh = toModel.clone().invert()
+  const position = mesh.geometry.attributes.position
+  const v = new Vector3()
+  for (let i = 0; i < position.count; i++) {
+    v.fromBufferAttribute(position, i).applyMatrix4(toModel)
+    if (v.z <= CENTRE.minZ || v.z >= CENTRE.maxZ || v.y >= CENTRE.maxY || v.x >= CENTRE.face) continue
+    v.x = CENTRE.face - (CENTRE.face - v.x) * CENTRE_DEPTH
+    v.applyMatrix4(toMesh)
+    position.setXYZ(i, v.x, v.y, v.z)
+  }
+  position.needsUpdate = true
+}
+
 function cutOut(mesh, cut, spare = null) {
   const g = mesh.geometry
   const position = g.attributes.position
@@ -735,7 +798,8 @@ function splitTriangles(mesh, toAircraft, choose) {
       const old = []
       for (let i = 0; i < attribute.count; i++) for (let k = 0; k < n; k++) old.push(attribute.getComponent(i, k))
       order.forEach((t, j) => {
-        for (let v = 0; v < 3; v++) for (let k = 0; k < n; k++) attribute.setComponent(3 * j + v, k, old[(3 * t + v) * n + k])
+        for (let v = 0; v < 3; v++)
+          for (let k = 0; k < n; k++) attribute.setComponent(3 * j + v, k, old[(3 * t + v) * n + k])
       })
       if (attribute.isInterleavedBufferAttribute) attribute.data.needsUpdate = true
       else attribute.needsUpdate = true
@@ -765,7 +829,10 @@ function insideWall(material, frame) {
     shader.uniforms.wallFrame = { value: frame }
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nuniform mat4 wallFrame;\nvarying vec3 vWallAircraft;")
-      .replace("#include <project_vertex>", "#include <project_vertex>\nvWallAircraft = (wallFrame * vec4(transformed, 1.0)).xyz;")
+      .replace(
+        "#include <project_vertex>",
+        "#include <project_vertex>\nvWallAircraft = (wallFrame * vec4(transformed, 1.0)).xyz;",
+      )
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vWallAircraft;")
       .replace(
@@ -796,7 +863,10 @@ function nozzleMotion(material, frame, open) {
     shader.uniforms.nozzleInverse = { value: inverse }
     shader.uniforms.nozzleOpen = open
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nuniform mat4 nozzleFrame;\nuniform mat4 nozzleInverse;\nuniform float nozzleOpen;\nvarying float vNozzleY;")
+      .replace(
+        "#include <common>",
+        "#include <common>\nuniform mat4 nozzleFrame;\nuniform mat4 nozzleInverse;\nuniform float nozzleOpen;\nvarying float vNozzleY;",
+      )
       .replace(
         "#include <project_vertex>",
         `{
@@ -906,7 +976,10 @@ function roundGlow(material, frame) {
     shader.uniforms.wallEmissive = { value: round.userData.wallEmissive }
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nuniform mat4 coreFrame;\nvarying vec3 vCoreAircraft;")
-      .replace("#include <project_vertex>", "#include <project_vertex>\nvCoreAircraft = (coreFrame * vec4(transformed, 1.0)).xyz;")
+      .replace(
+        "#include <project_vertex>",
+        "#include <project_vertex>\nvCoreAircraft = (coreFrame * vec4(transformed, 1.0)).xyz;",
+      )
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nuniform vec3 wallEmissive;\nvarying vec3 vCoreAircraft;")
       .replace(
@@ -954,7 +1027,8 @@ function shareSkeleton(model) {
   for (const mesh of meshes.slice(1)) {
     const skeleton = mesh.skeleton
     if (skeleton === shared) continue
-    const sameBones = skeleton.bones.length === shared.bones.length && skeleton.bones.every((bone, j) => bone === shared.bones[j])
+    const sameBones =
+      skeleton.bones.length === shared.bones.length && skeleton.bones.every((bone, j) => bone === shared.bones[j])
     // the part's matrix: the same for every bone, or it keeps its own skeleton
     d.copy(sharedInverse[0]).multiply(skeleton.boneInverses[0])
     const oneMatrix =
@@ -963,10 +1037,7 @@ function shareSkeleton(model) {
         dj.copy(sharedInverse[j]).multiply(m)
         return dj.elements.every((e, k) => Math.abs(e - d.elements[k]) <= BIND_TOLERANCE)
       })
-    if (!oneMatrix) {
-      console.log(`F-16 model: ${mesh.name} keeps a skeleton of its own`)
-      continue
-    }
+    if (!oneMatrix) continue
 
     // the geometry, so that the shared skeleton poses it as its own did - a
     // copy, as other parts may share it, the first one's included
@@ -976,7 +1047,8 @@ function shareSkeleton(model) {
     // by the part's world matrix - and moved, some would leave that range
     // and wrap round, so they are made floats first
     geometry.setAttribute("position", toFloat(geometry.attributes.position))
-    for (const name of Object.keys(geometry.morphAttributes)) geometry.morphAttributes[name] = geometry.morphAttributes[name].map(toFloat)
+    for (const name of Object.keys(geometry.morphAttributes))
+      geometry.morphAttributes[name] = geometry.morphAttributes[name].map(toFloat)
     // (the bind matrix's own inverse: bindMatrixInverse is the inverse of the
     // mesh's world matrix, in three.js's default attached bind mode)
     const transform = mesh.bindMatrix.clone().invert().multiply(d).multiply(mesh.bindMatrix)
@@ -1011,8 +1083,80 @@ function shareSkeleton(model) {
   }
 }
 
+// the material properties that hold textures
+const TEXTURE_KEYS = ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap", "aoMap", "alphaMap", "bumpMap"]
+
+// Has material use source's textures in place of its own, where they are
+// the same texture - by key, and the same size - and lets go of its own.
+function useTextures(material, source) {
+  for (const key of TEXTURE_KEYS) {
+    const own = material[key]
+    const other = source[key]
+    if (!own?.isTexture || !other?.isTexture || own === other) continue
+    if (own.image?.width !== other.image?.width || own.image?.height !== other.image?.height) continue
+    own.dispose()
+    material[key] = other
+  }
+}
+
+const meshesOf = (root) => {
+  const meshes = []
+  root.traverse((o) => o.isMesh && meshes.push(o))
+  return meshes
+}
+
+const sameLayout = (a, b) =>
+  (a.index?.count ?? -1) === (b.index?.count ?? -1) &&
+  Object.keys(a.attributes).length === Object.keys(b.attributes).length &&
+  Object.entries(a.attributes).every(([name, attribute]) => b.attributes[name]?.count === attribute.count)
+
+/**
+ * Has a rig use the geometries and textures of another made the same way -
+ * loaded from the same file, with the same options - so that the GPU keeps
+ * one copy of them for all the aircraft, not one each. Its own are let go of,
+ * so call this before it is first drawn. Its bones, its animation and the
+ * materials it changes as it flies (see setEngine) stay its own.
+ *
+ * @return  whether the two matched, part for part
+ */
+export function shareResources(rig, template) {
+  const mine = meshesOf(rig.object)
+  const theirs = meshesOf(template.object)
+  if (mine.length !== theirs.length || mine.some((mesh, i) => mesh.name !== theirs[i].name)) return false
+  mine.forEach((mesh, i) => {
+    const other = theirs[i]
+    if (mesh.geometry !== other.geometry && sameLayout(mesh.geometry, other.geometry)) {
+      mesh.geometry.dispose()
+      mesh.geometry = other.geometry
+    }
+    const materials = [mesh.material].flat()
+    const sources = [other.material].flat()
+    materials.forEach((material, j) => sources[j] && useTextures(material, sources[j]))
+  })
+  // the doors' geometry is the template's, fitted once - see fitDoorsToSkin
+  rig.doorsFitted = template.doorsFitted
+  return true
+}
+
+/**
+ * Has a rig use another's textures, material by material name - for rigs
+ * made with different options (see loadF16Model's cockpit), whose parts
+ * differ, but not their textures.
+ */
+export function shareTextures(rig, source) {
+  const byName = new Map()
+  for (const mesh of meshesOf(source.object))
+    for (const material of [mesh.material].flat()) byName.set(material.name, material)
+  for (const mesh of meshesOf(rig.object)) {
+    for (const material of [mesh.material].flat()) {
+      const other = byName.get(material.name)
+      if (other) useTextures(material, other)
+    }
+  }
+}
+
 class F16Rig {
-  constructor(f16, gltf) {
+  constructor(f16, gltf, { cockpit = true } = {}) {
     const model = gltf.scene
     model.matrixAutoUpdate = false
     model.matrix.copy(PLACEMENT)
@@ -1036,8 +1180,7 @@ class F16Rig {
     // see REMOVED_STORES
     for (const name of REMOVED_STORES) {
       const store = find(model, name, (o) => !o.isBone)
-      if (store) store.removeFromParent()
-      else console.log("F-16 model: no store " + name)
+      store?.removeFromParent()
     }
 
     model.traverse((o) => {
@@ -1066,10 +1209,9 @@ class F16Rig {
     this.mixer.setTime(0)
 
     const bone = (name) => find(model, name, (o) => o.isBone)
-    this.surfaces = SURFACES.map((s) => ({ ...s, bone: bone(s.bone), axis: new Vector3(...s.axis) })).filter((s) => {
-      if (!s.bone) console.log("F-16 model: no bone for a control surface")
-      return s.bone
-    })
+    this.surfaces = SURFACES.map((s) => ({ ...s, bone: bone(s.bone), axis: new Vector3(...s.axis) })).filter(
+      (s) => s.bone,
+    )
     this.steering = bone(STEERING_BONE)
     this.wheelBones = Object.fromEntries(Object.entries(WHEEL_BONES).map(([leg, name]) => [leg, bone(name)]))
 
@@ -1077,22 +1219,19 @@ class F16Rig {
     // update() adds on top would stay, and add up frame after frame. So the
     // bones it moves are put back to their animated pose before the mixer
     // runs, and that pose is kept again after it.
-    const adjusted = new Set([
-      ...this.surfaces.map((s) => s.bone),
-      this.steering,
-      ...Object.values(this.wheelBones),
-    ])
-    this.animatedPose = [...adjusted].map((b) => ({ bone: b, quaternion: b.quaternion.clone(), position: b.position.clone() }))
+    const adjusted = new Set([...this.surfaces.map((s) => s.bone), this.steering, ...Object.values(this.wheelBones)])
+    this.animatedPose = [...adjusted].map((b) => ({
+      bone: b,
+      quaternion: b.quaternion.clone(),
+      position: b.position.clone(),
+    }))
 
     // see TYRES - set up with the gear down, where the clip starts
     model.updateMatrixWorld(true)
     this.tyres = {}
     for (const [leg, tyre] of Object.entries(TYRES)) {
       const mesh = find(model, tyre.mesh, (o) => o.isSkinnedMesh)
-      if (!mesh) {
-        console.log("F-16 model: no %s tyre", leg)
-        continue
-      }
+      if (!mesh) continue
       this.tyres[leg] = { ...addSpinBone(mesh, this.object), radius: tyre.radius, angle: 0, rate: 0 }
     }
 
@@ -1137,7 +1276,12 @@ class F16Rig {
     // splitting the view down the middle. From the cockpit it is a plain
     // tint instead, the same all over, dimmed with the daylight like the
     // cockpit interior (see sky.onUpdate in index.js).
-    const cockpitGlass = new MeshBasicMaterial({ color: GLASS_TINT, transparent: true, opacity: GLASS_OPACITY, depthWrite: false })
+    const cockpitGlass = new MeshBasicMaterial({
+      color: GLASS_TINT,
+      transparent: true,
+      opacity: GLASS_OPACITY,
+      depthWrite: false,
+    })
     model.traverse((mesh) => {
       if (!mesh.isMesh || [mesh.material].flat()[0].name !== "Glass") return
       this.cockpitInteriorParts.push({
@@ -1153,7 +1297,11 @@ class F16Rig {
     // see setAngleOfAttack - the lamps come with the cockpit model
     this.indexerLamps = null
     this.angleOfAttack = null
-    this.loadCockpitModel(f16)
+    // see setRadarDisplay - the screen comes with the cockpit model
+    this.cockpitModel = null
+    this.radarTexture = null
+    this.radarScreen = null
+    if (cockpit) this.loadCockpitModel(f16)
 
     // the parts reaching within COCKPIT_NEAR_REACH of the eye, and the rest
     // - see setCockpitNearPass
@@ -1226,11 +1374,17 @@ class F16Rig {
     }
     const bodyPosition = body.geometry.attributes.position
     const bodyCorners = Array.from({ length: bodyPosition.count }, (_, i) => posed(body, i, new Vector3()))
-    const bodyIndex = body.geometry.index ? body.geometry.index.array : Array.from({ length: bodyPosition.count }, (_, i) => i)
+    const bodyIndex = body.geometry.index
+      ? body.geometry.index.array
+      : Array.from({ length: bodyPosition.count }, (_, i) => i)
 
     const ray = new Ray()
     const hit = new Vector3()
     for (const door of doors) {
+      // a door shared with another aircraft's model may be fitted already -
+      // see shareResources
+      if (door.geometry.userData.fittedToSkin) continue
+      door.geometry.userData.fittedToSkin = true
       const position = door.geometry.attributes.position
       const normal = door.geometry.attributes.normal
       const corners = Array.from({ length: position.count }, (_, i) => posed(door, i, new Vector3()))
@@ -1268,7 +1422,8 @@ class F16Rig {
           const n = outwards(p, new Vector3().fromBufferAttribute(normal, i).applyMatrix3(normalToWorld).normalize())
           ray.set(p.clone().addScaledVector(n, 0.05), n.clone().negate())
           let nearest = Infinity
-          for (const [a, b, c] of skin) if (ray.intersectTriangle(a, b, c, false, hit)) nearest = Math.min(nearest, hit.distanceTo(ray.origin))
+          for (const [a, b, c] of skin)
+            if (ray.intersectTriangle(a, b, c, false, hit)) nearest = Math.min(nearest, hit.distanceTo(ray.origin))
           // the ray starts 5 cm out: skin further than that from it is
           // under the door, which stands proud of it by the difference
           const proud = nearest - 0.05
@@ -1295,7 +1450,9 @@ class F16Rig {
         const model = gltf.scene
         model.updateMatrixWorld(true)
 
-        const target = new Vector3(0, ANCHOR_DISTANCE, -ANCHOR_DISTANCE * Math.tan(OVER_NOSE * MathUtils.DEG2RAD)).add(EYE_POSITION)
+        const target = new Vector3(0, ANCHOR_DISTANCE, -ANCHOR_DISTANCE * Math.tan(OVER_NOSE * MathUtils.DEG2RAD)).add(
+          EYE_POSITION,
+        )
         const panel = new Object3D()
         panel.name = "CockpitPanel"
         panel.matrixAutoUpdate = false
@@ -1331,7 +1488,13 @@ class F16Rig {
             (centre, top) => centre.x < hud.max.x && top.y > hud.min.y && centre.z > hud.min.z && centre.z < hud.max.z,
             Array.from(pieceOf, (piece) => keeps.some((keep) => keep(piece))),
           )
-          for (const box of remains) cutPieces(mesh, box, kept.map(({ box }) => box))
+          for (const box of remains)
+            cutPieces(
+              mesh,
+              box,
+              kept.map(({ box }) => box),
+            )
+          flattenCentre(mesh)
 
           // each kept part's corners, moved and turned (see placeKept) - in
           // the mesh's own frame
@@ -1339,7 +1502,14 @@ class F16Rig {
           const normal = mesh.geometry.attributes.normal
           kept.forEach((_, k) => {
             const corners = new Set()
-            pieceOf.forEach((piece, t) => keeps[k](piece) && corners.add(index[3 * t]).add(index[3 * t + 1]).add(index[3 * t + 2]))
+            pieceOf.forEach(
+              (piece, t) =>
+                keeps[k](piece) &&
+                corners
+                  .add(index[3 * t])
+                  .add(index[3 * t + 1])
+                  .add(index[3 * t + 2]),
+            )
             const move = new Matrix4().copy(mesh.matrixWorld).invert().multiply(placings[k]).multiply(mesh.matrixWorld)
             const turn = new Matrix3().getNormalMatrix(move)
             const v = new Vector3()
@@ -1375,14 +1545,19 @@ class F16Rig {
           // shaded in fixed, plain white light, without shadows - see
           // cockpitPanelMaterial
           const own = mesh.material
-          const toAircraft = new Matrix3().setFromMatrix4(new Matrix4().multiplyMatrices(panel.matrix, mesh.matrixWorld))
+          const toAircraft = new Matrix3().setFromMatrix4(
+            new Matrix4().multiplyMatrices(panel.matrix, mesh.matrixWorld),
+          )
           mesh.material = cockpitPanelMaterial(own.map, own.side, toAircraft)
           own.dispose()
         }
 
         // see INDEXER_LAMPS
         this.indexerLamps = INDEXER_LAMPS.map(({ shape, y, colour }) => {
-          const lamp = new Mesh(indexerLampGeometry(shape), new MeshBasicMaterial({ color: colour.clone(), toneMapped: false, side: DoubleSide }))
+          const lamp = new Mesh(
+            indexerLampGeometry(shape),
+            new MeshBasicMaterial({ color: colour.clone(), toneMapped: false, side: DoubleSide }),
+          )
           lamp.name = "AoaIndexerLamp"
           lamp.position.set(0, y, INDEXER_CENTRE_Z)
           lamp.applyMatrix4(placings[0])
@@ -1392,12 +1567,14 @@ class F16Rig {
           return lamp
         })
         this.setAngleOfAttack(this.angleOfAttack)
+        this.cockpitModel = model
 
         panel.add(model)
         panel.visible = false
         f16.add(panel)
         this.cockpitOnlyParts.push(panel)
         this.nearParts.push(...meshes, ...this.indexerLamps)
+        this.addRadarScreen()
       },
       () => {},
       (error) => console.log("Could not load the cockpit model: " + error),
@@ -1414,15 +1591,20 @@ class F16Rig {
     const black = new MeshStandardMaterial({ color: 0x000000, roughness: 1, metalness: 0 })
     black.name = "Intake"
     const [glow, wallGlow] = ["NozzleCore", "NozzleWall"].map((name) => {
-      const material = new MeshStandardMaterial({ color: NOZZLE_METAL, emissive: 0x000000, roughness: 0.8, metalness: 0 })
+      const material = new MeshStandardMaterial({
+        color: NOZZLE_METAL,
+        emissive: 0x000000,
+        roughness: 0.8,
+        metalness: 0,
+      })
       material.name = name
       return material
     })
     this.nozzleGlows = [glow, wallGlow]
 
-    const body = meshes.filter((m) => [m.material].flat()[0].name === "Body").sort(
-      (a, b) => b.geometry.attributes.position.count - a.geometry.attributes.position.count,
-    )[0]
+    const body = meshes
+      .filter((m) => [m.material].flat()[0].name === "Body")
+      .sort((a, b) => b.geometry.attributes.position.count - a.geometry.attributes.position.count)[0]
     const nozzle = meshes.find((m) => [m.material].flat()[0].name === "Thruster")
 
     const toAxis = new Vector3()
@@ -1473,7 +1655,11 @@ class F16Rig {
       // - not the aft-facing edge at the nozzle's front, out at its outer
       // radius, which shows outside as a ring where it meets the fuselage
       const radius = Math.hypot(c.x, c.z - NOZZLE.axisZ)
-      if (facing > 0.2 || Math.abs(n.y) < 0.5 || (n.y < -0.5 && c.y > NOZZLE.rimY && (radius < NOZZLE.innerRadius || c.y < NOZZLE.frontY))) {
+      if (
+        facing > 0.2 ||
+        Math.abs(n.y) < 0.5 ||
+        (n.y < -0.5 && c.y > NOZZLE.rimY && (radius < NOZZLE.innerRadius || c.y < NOZZLE.frontY))
+      ) {
         return wallGlow
       }
       return null
@@ -1520,9 +1706,9 @@ class F16Rig {
     this.nozzleOpen = { value: 1 }
     const nozzleFrame = new Matrix4().multiplyMatrices(toAircraft, nozzle.matrixWorld)
     this.nozzleWall = wallGlow.clone()
-    nozzle.material = [nozzle.material].flat().map((material) =>
-      nozzleMotion(material === wallGlow ? this.nozzleWall : material, nozzleFrame, this.nozzleOpen),
-    )
+    nozzle.material = [nozzle.material]
+      .flat()
+      .map((material) => nozzleMotion(material === wallGlow ? this.nozzleWall : material, nozzleFrame, this.nozzleOpen))
   }
 
   /**
@@ -1538,6 +1724,38 @@ class F16Rig {
    *
    * @param degrees  the angle of attack, or null to turn the indexer off
    */
+  /**
+   * Shows texture on the left display's screen (see LEFT_DISPLAY) - the
+   * radar's, see RadarDisplay. Seen from the cockpit only.
+   */
+  setRadarDisplay(texture) {
+    this.radarTexture = texture
+    this.addRadarScreen()
+  }
+
+  // see setRadarDisplay - once both the texture and the cockpit model are in
+  addRadarScreen() {
+    if (!this.radarTexture || !this.cockpitModel || this.radarScreen) return
+    const { centre, size } = LEFT_DISPLAY
+    const material = new MeshBasicMaterial({
+      map: this.radarTexture,
+      toneMapped: false,
+      // just in front of the panel's face, which it lies on
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -4,
+    })
+    const screen = new Mesh(new PlaneGeometry(size, size), material)
+    screen.name = "RadarScreen"
+    screen.position.copy(centre)
+    // facing back, -x, with its right to the right, +z
+    screen.rotation.y = -Math.PI / 2
+    screen.castShadow = screen.receiveShadow = false
+    this.cockpitModel.add(screen)
+    this.nearParts.push(screen)
+    this.radarScreen = screen
+  }
+
   setAngleOfAttack(degrees) {
     this.angleOfAttack = degrees
     if (!this.indexerLamps) return
@@ -1548,7 +1766,9 @@ class F16Rig {
       on && Math.abs(error) <= INDEXER_RING_BAND,
       on && error < -INDEXER_ON_SPEED_BAND,
     ]
-    this.indexerLamps.forEach((lamp, i) => lamp.material.color.copy(lamp.userData.colour).multiplyScalar(lit[i] ? 1 : INDEXER_UNLIT))
+    this.indexerLamps.forEach((lamp, i) =>
+      lamp.material.color.copy(lamp.userData.colour).multiplyScalar(lit[i] ? 1 : INDEXER_UNLIT),
+    )
   }
 
   setEngine(power, adaptation = 1) {
@@ -1638,7 +1858,9 @@ class F16Rig {
     }
 
     // nosewheel steering, about the fork's own vertical (its local y)
-    this.steering.quaternion.multiply(this.rotation.setFromAxisAngle(new Vector3(0, 1, 0), noseSteer * MathUtils.DEG2RAD))
+    this.steering.quaternion.multiply(
+      this.rotation.setFromAxisAngle(new Vector3(0, 1, 0), noseSteer * MathUtils.DEG2RAD),
+    )
 
     // the tyres rolling on the ground at its speed, spinning down in the
     // air, and stopped as the gear retracts - see TYRES. Turning about the

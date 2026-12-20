@@ -12,6 +12,7 @@ import SimulationConstants from "./hifimodel/simulationconstants.js"
  *                 speedbrake, stabilator (deg)
  *   runoff        the legs that ran off the runway
  *   terrain       the altitude, ft, with no terrain below
+ *   collision     the callsign of the other player's aircraft it hit
  *
  * Returns the reasons, each a sentence, and the details, the values behind
  * them.
@@ -29,7 +30,9 @@ export function describeCrash(values) {
   const reasons = []
   const details = []
 
-  if (has("strike")) {
+  if (has("collision")) {
+    reasons.push(`Collision: the aircraft hit ${values.collision}.`)
+  } else if (has("strike")) {
     // the airframe hit the ground - see HARD_POINTS in landinggearmodel.js
     const part = values.strike.replaceAll("-", " ")
     reasons.push(`${part.includes("wing tip") ? "Wing tip" : "Tail"} strike: the ${part} hit the ground.`)

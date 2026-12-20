@@ -2,7 +2,8 @@
   "dependencies": {
     "proj4": "^2.19.5",
     "three": "^0.186.1",
-    "three-mesh-bvh": "^0.9.1"
+    "three-mesh-bvh": "^0.9.1",
+    "trystero": "^0.27.0"
   },
   "devDependencies": {
     "vite": "^7.0.0"

@@ -48,6 +48,9 @@ import SkyDome from "./sky/SkyDome.js"
 import { updateHorizonFog } from "./sky/horizonFog.js"
 import { updateLandingLight } from "./graphics/landingLight.js"
 import FlightRecorder from "./replay/flightRecorder.js"
+import Multiplayer from "./multiplayer/multiplayer.js"
+import AircraftModels from "./multiplayer/aircraftModels.js"
+import RadarDisplay from "./multiplayer/radarDisplay.js"
 import { describeCrash } from "./crashReport.js"
 import proj4 from "proj4"
 
@@ -367,6 +370,10 @@ const LOOK_STEP = 20 // degrees per press of j or l
 const LOOK_BACK = 180
 const LOOK_GLIDE_TIME = 0.1 // seconds, time constant of the glide
 const LOOK_GLIDE_RATE_MAX = 360 // degrees per second
+// The pilot's head is tilted down this far, degrees, so that the instrument
+// panel's left display - the radar's - is in view below the HUD. The HUD
+// stays on the nose, so it is seen that much higher up.
+const LOOK_PITCH = -3
 
 // an angle, degrees, wrapped into -180..180
 const wrapDegrees = (angle) => angle - 360 * Math.round(angle / 360)
@@ -377,7 +384,6 @@ const EXTERNAL_CAMERA_MIN_DISTANCE = 10
 // camera that clips much closer - see drawScene.
 const COCKPIT_NEAR = 0.05
 const COCKPIT_FAR = 100
-
 
 // set up container object for the 3D aircraft model. Visible from the start,
 // since the simulator starts in the cockpit and the airframe shows from there.
@@ -499,6 +505,26 @@ const urlParams = url.searchParams
 const startPoint = await getStartpointFromParameters(urlParams)
 let startDirection = +urlParams.get("c") || 0
 
+// the other players' aircraft, with ?room=<name> - see multiplayer.js.
+// Drawn in the aircraft's scene, as the player's own is: lit the same way.
+const multiplayer = urlParams.get("room")
+  ? new Multiplayer(
+      urlParams.get("room"),
+      urlParams.get("callsign"),
+      new AircraftModels(
+        (object, onLoad) => loadF16Model(object, Tile.ktx2Loader, MeshoptDecoder, onLoad, { cockpit: false }),
+        () => f16Rig,
+      ),
+    )
+  : null
+if (multiplayer) {
+  aircraftScene.add(multiplayer.group)
+  // see Multiplayer.checkCollision - not while paused, as the flight is
+  multiplayer.onCollision = (callsign) => paused || crash({ collision: callsign })
+}
+// flying with others, the radar finds them - on the cockpit's left display
+const radar = multiplayer ? new RadarDisplay() : null
+
 camera.position.set(startPoint[0], startPoint[1], startPoint[2])
 
 // convert requested compass direction to direction inside UTM grid
@@ -533,16 +559,31 @@ heightAboveGround = startPoint[2]
 // in another - and the n and m keys step it back and forth. Kept as an
 // offset from the clock, so time still passes while flying.
 //
-// Started on the clock, it starts in daylight: no earlier than dawn, and no
-// later than DAYLIGHT_LEFT before dusk, so there is light to fly in for a
-// while - see daylightStart. A time given in the url is kept as it is.
+// Started on the clock, it starts in the light season, on the day nearest
+// today from March 1st to September 1st (see seasonStart), and in
+// daylight: no earlier than dawn, and no later than DAYLIGHT_LEFT before
+// dusk, so there is light to fly in for a while - see daylightStart. A time
+// given in the url is kept as it is.
 const TIME_STEP = 15 * 60 * 1000 // ms, per press of n or m
 const DAYLIGHT_LEFT = 60 * 60 * 1000 // ms
 const startTime = new Date(urlParams.get("time"))
 let timeOffset =
   urlParams.has("time") && !isNaN(startTime)
     ? startTime.getTime() - Date.now()
-    : daylightStart(new Date(), startPoint[4][1], startPoint[4][0]).getTime() - Date.now()
+    : daylightStart(seasonStart(new Date()), startPoint[4][1], startPoint[4][0]).getTime() - Date.now()
+
+// the moment given, at its time of day, kept between March 1st and
+// September 1st of its year
+function seasonStart(date) {
+  const on = (year, month, day) =>
+    new Date(year, month, day, date.getHours(), date.getMinutes(), date.getSeconds(), date.getMilliseconds())
+  const year = date.getFullYear()
+  const first = on(year, 2, 1)
+  const last = on(year, 8, 1)
+  if (date < first) return first
+  if (date > last) return last
+  return date
+}
 
 // the moment given, moved forward to dawn if it is before it, or back to
 // DAYLIGHT_LEFT before dusk if it is after that, on its day at lat, lon
@@ -743,6 +784,26 @@ const airplaneControlInput = new InputVector()
 const flightControlSystem = new FlightControlSystem()
 const controlActuators = new ActuatorModel()
 const integrator = new RungeKutta4()
+
+// The date and time on the start page, in the browser's own time zone: the
+// moment the flight would start at - see timeOffset - to change before
+// starting. A change moves the sun at once, so the sky is ready.
+const startDateInput = document.getElementById("startdate")
+const startTimeInput = document.getElementById("starttime")
+{
+  const date = new Date(Date.now() + timeOffset)
+  const pad = (value) => String(value).padStart(2, "0")
+  startDateInput.value = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+  startTimeInput.value = `${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+function readStartTime() {
+  const date = new Date(`${startDateInput.value}T${startTimeInput.value || "00:00"}`)
+  if (isNaN(date)) return
+  timeOffset = date.getTime() - Date.now()
+  logSun()
+}
+startDateInput.addEventListener("change", readStartTime)
+startTimeInput.addEventListener("change", readStartTime)
 
 // set up various event handlers
 const startButton = document.getElementById("start")
@@ -1090,6 +1151,7 @@ setInterval(() => {
 
 // the actual program startup
 async function start() {
+  readStartTime()
   const audioContext = new window.AudioContext()
   await audioContext.audioWorklet.addModule("js/audio/brown-noise-processor.js")
   engineSound = new EngineSound()
@@ -1136,7 +1198,19 @@ function drawScene(currentFrametime) {
     }
   }
 
+  // the newest state of the simulation, to the other players - see
+  // multiplayer.js. The live one, also while a replay is shown.
+  multiplayer?.sendState(
+    airplaneState,
+    flightRecorder.live.actuators,
+    flightRecorder.live.strutTravel,
+    { gearDown, onGround: f16simulation.landingGearModel.weightOnWheels, paused: paused || replay.active },
+    physicsTimeDebt,
+  )
+
   renderState.updateAircraftModel(f16)
+  // into another player's aircraft - see checkCollision
+  if (multiplayer && !paused && !replay.active) multiplayer.checkCollision(f16.position, f16.quaternion)
   f16Rig?.setControls(view.actuators)
   // forward over the ground, for the tyres to roll - not while paused,
   // when a redraw comes after however long the pause took
@@ -1244,7 +1318,17 @@ function drawView(view, frameTime) {
   if (hudPlane.visible) {
     // the view stands in for the controls (the throttle), the atmosphere
     // (static pressure and Mach number) and the fuel model (what is left)
-    hud.update(renderState, view, view, compassOffset, view.weightOnWheels, view.gearDown, view, view.landingMode)
+    hud.update(
+      renderState,
+      view,
+      view,
+      compassOffset,
+      view.weightOnWheels,
+      view.gearDown,
+      view.landingMode,
+      view.fraction * FUEL_CAPACITY,
+    )
+    hud.setTarget(radar?.track ?? null)
     hud.draw()
     hudTexture.needsUpdate = true
   }
@@ -1256,6 +1340,7 @@ function drawView(view, frameTime) {
   cameras[0].rotateX(90 * MathUtils.DEG2RAD)
   updateCockpitLook(frameTime * 0.001)
   cameras[0].rotateY(cockpitLook.yaw * MathUtils.DEG2RAD)
+  cameras[0].rotateX(LOOK_PITCH * MathUtils.DEG2RAD)
 
   // keep the shadow camera centered on the aircraft
   directionalLight.target.position.copy(f16.position)
@@ -1315,6 +1400,8 @@ function drawView(view, frameTime) {
   )
   engineSound.update(cameras[currentCamera], f16, renderState.pow)
   f16Rig?.setEngine(renderState.pow, sky.adaptation)
+  multiplayer?.update(cameras[currentCamera], frameTime * 0.001, sky.adaptation, renderer.getPixelRatio(), terrain.sceneryLights.level)
+  radar?.update(paused ? 0 : frameTime * 0.001, f16.position, f16.quaternion, multiplayer.targets(), currentCamera === 0)
 
   renderer.info.reset()
   renderer.clear()
@@ -1362,9 +1449,13 @@ function drawView(view, frameTime) {
     shadow.bias = -COCKPIT_SHADOW_DEPTH_BIAS / (shadow.camera.far - shadow.camera.near)
     shadow.normalBias = COCKPIT_SHADOW_NORMAL_BIAS
 
+    // the other aircraft were drawn in the pass above, and none is inside
+    // the cockpit
+    if (multiplayer) multiplayer.group.visible = false
     f16Rig?.setCockpitNearPass(true)
     renderer.render(aircraftScene, aircraftCamera)
     f16Rig?.setCockpitNearPass(false)
+    if (multiplayer) multiplayer.group.visible = true
 
     shadow.bias = bias
     shadow.normalBias = SHADOW_NORMAL_BIAS
@@ -1386,6 +1477,7 @@ function drawView(view, frameTime) {
     hudCamera.far = COCKPIT_FAR
     hudCamera.updateProjectionMatrix()
     hudCamera.quaternion.setFromAxisAngle(HUD_LOOK_AXIS, cockpitLook.yaw * MathUtils.DEG2RAD)
+    hudCamera.rotateX(LOOK_PITCH * MathUtils.DEG2RAD)
     renderer.render(hudScene, hudCamera)
   }
 }
@@ -1433,6 +1525,7 @@ function loadAircraftModel(f16) {
     cockpitInteriorParts = rig.cockpitInteriorParts
     cockpitOnlyParts = rig.cockpitOnlyParts
     placeHudAboveAirframe(rig.object)
+    if (radar) rig.setRadarDisplay(radar.texture)
   })
 }
 
@@ -1729,6 +1822,12 @@ function keyboardHandler(keyboardEvent) {
       gearDown = !gearDown
       airplaneControlInput.gear = gearDown ? 1 : 0
       console.log("Landing gear: %s", gearDown ? "down" : "up")
+      break
+    case "d": // the radar's range scale
+      radar?.cycleRange()
+      break
+    case "c": // the radar's dogfight mode, locking on - or back to searching
+      radar?.toggleLock()
       break
     case "b": // wheel brakes - full pressure while the key is held, see keyUpHandler
       airplaneControlInput.brake = 1

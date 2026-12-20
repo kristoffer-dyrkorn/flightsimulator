@@ -50,6 +50,8 @@ The simulator has a flight control system (FCS). This means you provide input, a
 - `p`: pause the simulator (press again to continue)
 - `r` when the simulator is paused, or after a crash: replay the last 2 minutes, and during the replay the views can be changed just as when flying
 - `e`: leave the replay and go back to paused flight or crash screen
+- `d`: in multiplayer, change the radar's range scale (10, 20, 40 or 80 nautical miles)
+- `c`: in multiplayer, switch the radar to dogfight mode, where it locks on to the first aircraft it sees within 10 nautical miles and the HUD shows where it is - press again to go back to searching
 
 ## Landing the plane
 
@@ -69,6 +71,8 @@ Features after July 2025 have been made using AI.
 
 #### November 2026:
 
+- Added a simple radar on the cockpit's left display in multiplayer, showing the other aircraft ahead
+- Added a radar lock in multiplayer, with the target's position, range and closing speed in the HUD
 - Added replay mode
 - Added the AOA indexer left of the HUD, lit as in the real F-16 when the landing gear is down
 - Added modelling of fuel consumption and fuel weight
@@ -161,7 +165,7 @@ Features after July 2025 have been made using AI.
 - Brown noise generator is taken from https://noisehack.com/generate-noise-web-audio-api/
 - F16 aircraft model is by [klgaming2024](https://www.cgtrader.com/free-3d-models/aircraft/jet/f16-fighting-falcon-ed478eeb-d215-4b40-834f-8df27079b859)
 - Cockpit front panel is based on "F16C Block 50/52 + Cockpit" by [graphXDoses](https://sketchfab.com/3d-models/f16c-block-5052-cockpit-83fb3b74c97d46febda2813331de168d)
-- The application uses [three.js](https://threejs.org/) (MIT License), and [proj4js](https://github.com/proj4js/proj4js).
+- The application uses [three.js](https://threejs.org/) (MIT License), [proj4js](https://github.com/proj4js/proj4js), and [Trystero](https://github.com/dmotz/trystero) (MIT License) for multiplayer.
 - Road and building geometries are from [OpenStreetMap](https://openstreetmap.org/copyright) (ODbL License)
 - 3D building outlines and heights are from [Overture Maps Foundation](https://overturemaps.org) (ODbL License), which includes OpenStreetMap data
 - Runway numbers use the Open Runway Numbers font from [Open Runway Fonts](https://github.com/ryo-a/Open-Runway-Fonts) by ryo-a (CC0 / SIL Open Font License)
@@ -181,4 +185,8 @@ Extra startup parameters:
 - Start direction (compass angle) can be provided by `c`. Default is 0 degrees, ie due north.
 - Time of day, which sets where the sun is, can be given using `time`, for example `2026-06-21T22:30` (in the browser's own time zone) or `2026-06-21T22:30+02:00`. Default is the current time, kept within daylight: no earlier than dawn, and no later than an hour before dusk.
 
+- Multiplayer: give a room name with `room`, and optionally your name with `callsign` (default the first free of Alpha, Bravo, Charlie and Delta). A room takes 4 players; a fifth flies alone. Everyone who opens the simulator with the same room sees the others' aircraft, and can find them on the radar. The browsers connect directly to each other (WebRTC), found through public Nostr relays - there is no server. Pick an unusual room name: anyone using the same one joins it. A few networks block direct connections, and then the players can't see each other.
+
 Example: https://kristoffer-dyrkorn.github.io/flightsimulator/?n=6981000&e=110000&a=1000&c=270
+
+Multiplayer example: https://kristoffer-dyrkorn.github.io/flightsimulator/?room=molde-evening-42&callsign=Maverick

@@ -39,6 +39,19 @@ const PITCH_LABEL_OFFSET_NEGATIVE = 23
 const GUN_CROSS_GAP = 6
 const GUN_CROSS_ARM = 22
 
+// The radar's locked aircraft - see drawTarget: the box's half size, how far
+// in from the canvas's edges it is still drawn, pixels, and how long the
+// line pointing to it is, from the centre, when it is beyond them
+const TARGET_BOX = 22
+const TARGET_MARGIN = 10
+const TARGET_LINE = 150
+const NAUTICAL_MILE = 1852 // m
+const KNOT = NAUTICAL_MILE / 3600 // m/s
+// The locked aircraft's closing speed is shown anew only this often, so it
+// can be read - not a new number every frame
+const CLOSURE_INTERVAL = 500 // ms
+const FOOT = 0.3048 // m
+
 // the pitch ladder's extra line with the gear down, degrees
 const APPROACH_PITCH_LINE = -2.5
 
@@ -48,6 +61,11 @@ const SIDE_LABEL_OFFSET = 380
 
 // how far the readouts down the left side start from the centre, pixels
 const LEFT_COLUMN = 385
+// With less fuel aboard than this, FUEL blinks under the throttle, once
+// every BINGO_PERIOD - as the F-16's FUEL advisory comes on below the bingo
+// fuel the pilot has set
+const BINGO_FUEL = 1000 // lb
+const BINGO_PERIOD = 2000 // ms
 
 // The moving scales (VAH, in the real aircraft's terms) behind the speed,
 // altitude and heading boxes: pixels per knot, foot and degree, how far
@@ -133,6 +151,12 @@ export default class HUDObject {
     this.bracketAoa = null
     this.bracketAoaTime = 0
 
+    // the radar's locked aircraft - see setTarget
+    this.target = null
+    // the closing speed shown, knots, and when it was, ms - see CLOSURE_INTERVAL
+    this.closureShown = null
+    this.closureShownAt = 0
+
     // the filtered speed, and when it was last updated - see update
     this.speedExact = null
     this.speedTime = 0
@@ -166,14 +190,14 @@ export default class HUDObject {
     compassOffset,
     weightOnWheels = false,
     gearDown = false,
-    fuel = null,
     landingMode = false,
+    fuel = Infinity,
   ) {
+    // see BINGO_FUEL - lb aboard
+    this.bingo = fuel < BINGO_FUEL
     // the gun cross, where the nose points - in the flight control system's
     // landing mode, as in the real aircraft with the gear down
     this.showGunCross = landingMode
-    // the internal fuel left, 0 to 1 - see drawFuel
-    this.fuel = fuel ? fuel.fraction : null
 
     // the heading as it is, for the heading scale to move smoothly with, and
     // to the whole degree, for the number in its box
@@ -612,14 +636,67 @@ export default class HUDObject {
     ctx.restore()
   }
 
-  // The internal fuel left, percent, at the bottom right: level with the
-  // angle of attack's line on the left, and ending as far right of the
-  // centre as that starts left of it
-  drawFuel(right, y) {
+  /**
+   * The aircraft the radar is locked on to (see RadarDisplay.track), or
+   * null: { direction: unit Vector3 in the aircraft's own axes (x right,
+   * y forward, z up), range: m, closure: m/s } - see drawTarget.
+   */
+  setTarget(target) {
+    if (!target) this.closureShown = null
+    this.target = target
+  }
+
+  // The locked aircraft (see setTarget): a box round it - the target
+  // designator - where it is seen through the HUD, or, when it is beyond
+  // the HUD's edges, a line from the gun cross pointing to it, with how far
+  // off the nose it is, degrees, at its end. And its range and closing
+  // speed, knots, at the bottom right: ending level with the angle of
+  // attack's line on the left, as far right of the centre as that starts
+  // left of it - see targetRange.
+  drawTarget(right, y) {
+    const { direction, range, closure } = this.target
     const ctx = this.ctx
+    const centreX = this.width / 2
+    // on the HUD panel, a direction lands at (x / y, z / y) in tangent units
+    const x = direction.y > 0 ? centreX + (this.pixelsPerTangent * direction.x) / direction.y : NaN
+    const boxY = direction.y > 0 ? this.boresightY - (this.pixelsPerTangent * direction.z) / direction.y : NaN
+    const inside =
+      x > TARGET_BOX + TARGET_MARGIN &&
+      x < this.width - TARGET_BOX - TARGET_MARGIN &&
+      boxY > TARGET_BOX + TARGET_MARGIN &&
+      boxY < this.height - TARGET_BOX - TARGET_MARGIN
+    ctx.beginPath()
+    if (inside) {
+      ctx.rect(x - TARGET_BOX, boxY - TARGET_BOX, 2 * TARGET_BOX, 2 * TARGET_BOX)
+    } else {
+      // the way to it, across the HUD - in tangent units, as anything on it
+      const angle = Math.atan2(-direction.z, direction.x)
+      const endX = centreX + TARGET_LINE * Math.cos(angle)
+      const endY = this.boresightY + TARGET_LINE * Math.sin(angle)
+      ctx.moveTo(centreX + GUN_CROSS_ARM * Math.cos(angle), this.boresightY + GUN_CROSS_ARM * Math.sin(angle))
+      ctx.lineTo(endX, endY)
+      ctx.save()
+      ctx.textAlign = "center"
+      const offNose = Math.round(MathUtils.RAD2DEG * Math.acos(MathUtils.clamp(direction.y, -1, 1)))
+      ctx.fillText(`${offNose}`, endX + 30 * Math.cos(angle), endY + 30 * Math.sin(angle))
+      ctx.restore()
+    }
+    ctx.stroke()
+
+    // see CLOSURE_INTERVAL - none yet until the radar has measured it
+    const now = performance.now()
+    if (closure !== null && (this.closureShown === null || now - this.closureShownAt >= CLOSURE_INTERVAL)) {
+      this.closureShown = Math.round(closure / KNOT)
+      this.closureShownAt = now
+    }
+
+    // the range, and the closing speed below it, unlabelled and
+    // right-aligned - as the F-16's HUD has them with no missile's launch
+    // zone shown
     ctx.save()
     ctx.textAlign = "right"
-    ctx.fillText(`F ${Math.round(100 * Math.min(Math.max(this.fuel, 0), 1))}%`, right, y)
+    ctx.fillText(targetRange(range), right, y - 0.05 * this.height)
+    if (this.closureShown !== null) ctx.fillText(`${this.closureShown}`, right, y)
     ctx.restore()
   }
 
@@ -675,8 +752,10 @@ export default class HUDObject {
     if (this.throttle > 77) {
       this.ctx.fillText(`AB`, left + 160, 0.9 * this.height)
     }
+    // see BINGO_FUEL - on for the first half of each period
+    if (this.bingo && performance.now() % BINGO_PERIOD < BINGO_PERIOD / 2) this.ctx.fillText("FUEL", left, 0.95 * this.height)
 
-    if (this.fuel !== null) this.drawFuel(centre + LEFT_COLUMN, 0.9 * this.height)
+    if (this.target) this.drawTarget(centre + LEFT_COLUMN, 0.9 * this.height)
 
     const gText = "" + this.g.toFixed(1)
 
@@ -696,10 +775,24 @@ export default class HUDObject {
     const x = this.width / 2
     const y = this.boresightY
     this.ctx.beginPath()
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    for (const [dx, dy] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]) {
       this.ctx.moveTo(x + GUN_CROSS_GAP * dx, y + GUN_CROSS_GAP * dy)
       this.ctx.lineTo(x + GUN_CROSS_ARM * dx, y + GUN_CROSS_ARM * dy)
     }
     this.ctx.stroke()
   }
+}
+
+// The locked aircraft's range, m, as the F-16's HUD shows it: "F" - ranged
+// by the radar - and from 1 NM, nautical miles to a tenth in four digits
+// ("F002.1"), and below, hundreds of feet in three ("F 045")
+function targetRange(range) {
+  const miles = range / NAUTICAL_MILE
+  if (miles >= 1) return "F" + miles.toFixed(1).padStart(5, "0")
+  return "F " + String(Math.round(range / FOOT / 100)).padStart(3, "0")
 }
